@@ -273,6 +273,79 @@ def _trace_ray_inclusion_masks(is_tree, is_target, is_blocker_inc, origin, direc
 
 
 @njit(cache=True, fastmath=True)
+def _trace_ray_inclusion_masks_precomputed(
+    is_tree,
+    is_target,
+    is_blocker_inc,
+    origin,
+    direction,
+    inv_dir,
+    step_dir,
+    has_dir,
+    meshsize,
+    tree_k,
+    tree_lad,
+):
+    nx, ny, nz = is_tree.shape
+    x0, y0, z0 = origin
+    dx, dy, dz = direction
+    length = (dx*dx + dy*dy + dz*dz) ** 0.5
+    if length == 0.0:
+        return False, 1.0
+    inv_len = 1.0 / length
+    dx *= inv_len; dy *= inv_len; dz *= inv_len
+    x, y, z = x0 + 0.5, y0 + 0.5, z0 + 0.5
+    i, j, k = int(x0), int(y0), int(z0)
+    step_x = step_dir[0]
+    step_y = step_dir[1]
+    step_z = step_dir[2]
+    if has_dir[0]:
+        t_max_x = ((i + (step_x > 0)) - x) * inv_dir[0]
+        t_delta_x = abs(inv_dir[0])
+    else:
+        t_max_x = np.inf; t_delta_x = np.inf
+    if has_dir[1]:
+        t_max_y = ((j + (step_y > 0)) - y) * inv_dir[1]
+        t_delta_y = abs(inv_dir[1])
+    else:
+        t_max_y = np.inf; t_delta_y = np.inf
+    if has_dir[2]:
+        t_max_z = ((k + (step_z > 0)) - z) * inv_dir[2]
+        t_delta_z = abs(inv_dir[2])
+    else:
+        t_max_z = np.inf; t_delta_z = np.inf
+    cumulative_transmittance = 1.0
+    last_t = 0.0
+    while (0 <= i < nx) and (0 <= j < ny) and (0 <= k < nz):
+        t_next = t_max_x
+        axis = 0
+        if t_max_y < t_next:
+            t_next = t_max_y; axis = 1
+        if t_max_z < t_next:
+            t_next = t_max_z; axis = 2
+        segment_length = (t_next - last_t) * meshsize
+        if segment_length < 0.0:
+            segment_length = 0.0
+        if is_tree[i, j, k]:
+            trans = np.exp(-tree_k * tree_lad * segment_length)
+            cumulative_transmittance *= trans
+            if cumulative_transmittance < 1e-2:
+                return False, cumulative_transmittance
+        if is_target[i, j, k]:
+            return True, cumulative_transmittance
+        if is_blocker_inc[i, j, k]:
+            return False, cumulative_transmittance
+        last_t = t_next
+        if axis == 0:
+            t_max_x += t_delta_x; i += step_x
+        elif axis == 1:
+            t_max_y += t_delta_y; j += step_y
+        else:
+            t_max_z += t_delta_z; k += step_z
+    return False, cumulative_transmittance
+
+
+@njit(cache=True, fastmath=True)
 def _trace_ray_exclusion_masks(is_tree, is_allowed, origin, direction, meshsize, tree_k, tree_lad):
     nx, ny, nz = is_tree.shape
     x0, y0, z0 = origin
@@ -300,6 +373,76 @@ def _trace_ray_exclusion_masks(is_tree, is_allowed, origin, direction, meshsize,
     if abs(dz) > EPS:
         t_max_z = ((k + (step_z > 0)) - z) / dz
         t_delta_z = abs(1.0 / dz)
+    else:
+        t_max_z = np.inf; t_delta_z = np.inf
+    cumulative_transmittance = 1.0
+    last_t = 0.0
+    while (0 <= i < nx) and (0 <= j < ny) and (0 <= k < nz):
+        t_next = t_max_x
+        axis = 0
+        if t_max_y < t_next:
+            t_next = t_max_y; axis = 1
+        if t_max_z < t_next:
+            t_next = t_max_z; axis = 2
+        segment_length = (t_next - last_t) * meshsize
+        if segment_length < 0.0:
+            segment_length = 0.0
+        if is_tree[i, j, k]:
+            trans = np.exp(-tree_k * tree_lad * segment_length)
+            cumulative_transmittance *= trans
+            if cumulative_transmittance < 1e-2:
+                return True, cumulative_transmittance
+        if (not is_allowed[i, j, k]) and (not is_tree[i, j, k]):
+            return True, cumulative_transmittance
+        last_t = t_next
+        if axis == 0:
+            t_max_x += t_delta_x; i += step_x
+        elif axis == 1:
+            t_max_y += t_delta_y; j += step_y
+        else:
+            t_max_z += t_delta_z; k += step_z
+    return False, cumulative_transmittance
+
+
+@njit(cache=True, fastmath=True)
+def _trace_ray_exclusion_masks_precomputed(
+    is_tree,
+    is_allowed,
+    origin,
+    direction,
+    inv_dir,
+    step_dir,
+    has_dir,
+    meshsize,
+    tree_k,
+    tree_lad,
+):
+    nx, ny, nz = is_tree.shape
+    x0, y0, z0 = origin
+    dx, dy, dz = direction
+    length = (dx*dx + dy*dy + dz*dz) ** 0.5
+    if length == 0.0:
+        return False, 1.0
+    inv_len = 1.0 / length
+    dx *= inv_len; dy *= inv_len; dz *= inv_len
+    x, y, z = x0 + 0.5, y0 + 0.5, z0 + 0.5
+    i, j, k = int(x0), int(y0), int(z0)
+    step_x = step_dir[0]
+    step_y = step_dir[1]
+    step_z = step_dir[2]
+    if has_dir[0]:
+        t_max_x = ((i + (step_x > 0)) - x) * inv_dir[0]
+        t_delta_x = abs(inv_dir[0])
+    else:
+        t_max_x = np.inf; t_delta_x = np.inf
+    if has_dir[1]:
+        t_max_y = ((j + (step_y > 0)) - y) * inv_dir[1]
+        t_delta_y = abs(inv_dir[1])
+    else:
+        t_max_y = np.inf; t_delta_y = np.inf
+    if has_dir[2]:
+        t_max_z = ((k + (step_z > 0)) - z) * inv_dir[2]
+        t_delta_z = abs(inv_dir[2])
     else:
         t_max_z = np.inf; t_delta_z = np.inf
     cumulative_transmittance = 1.0
@@ -362,6 +505,66 @@ def _compute_vi_map_generic_fast(voxel_data, ray_directions, view_height_voxel, 
                             visibility_sum += 1.0
                 else:
                     hit, value = _trace_ray_exclusion_masks(is_tree, is_allowed, obs, direction, meshsize, tree_k, tree_lad)
+                    if not hit:
+                        visibility_sum += value
+            vi_map[x, y] = visibility_sum / n_rays
+    return np.flipud(vi_map)
+
+
+@njit(parallel=True, cache=True, fastmath=True)
+def _compute_vi_map_generic_fast_precomputed(
+    voxel_data,
+    ray_directions,
+    ray_inv,
+    ray_step,
+    ray_has,
+    view_height_voxel,
+    meshsize,
+    tree_k,
+    tree_lad,
+    is_tree,
+    is_target,
+    is_allowed,
+    is_blocker_inc,
+    inclusion_mode,
+    trees_in_targets,
+):
+    nx, ny, nz = voxel_data.shape
+    vi_map = np.full((nx, ny), np.nan)
+    obs_base_z = _precompute_observer_base_z(voxel_data)
+    for x in prange(nx):
+        for y in range(ny):
+            base_z = obs_base_z[x, y]
+            if base_z < 0:
+                vi_map[x, y] = np.nan
+                continue
+            below = voxel_data[x, y, base_z]
+            if (below == 7) or (below == 8) or (below == 9) or (below < 0):
+                vi_map[x, y] = np.nan
+                continue
+            oz = base_z + 1 + view_height_voxel
+            obs = np.array([x, y, oz], dtype=np.float64)
+            visibility_sum = 0.0
+            n_rays = ray_directions.shape[0]
+            for r in range(n_rays):
+                direction = ray_directions[r]
+                inv_dir = ray_inv[r]
+                step_dir = ray_step[r]
+                has_dir = ray_has[r]
+                if inclusion_mode:
+                    hit, value = _trace_ray_inclusion_masks_precomputed(
+                        is_tree, is_target, is_blocker_inc, obs, direction, inv_dir, step_dir, has_dir, meshsize, tree_k, tree_lad
+                    )
+                    if hit:
+                        if trees_in_targets:
+                            contrib = 1.0 - max(0.0, min(1.0, value))
+                            visibility_sum += contrib
+                        else:
+                            visibility_sum += 1.0
+                else:
+                    hit, value = _trace_ray_exclusion_masks_precomputed(
+                        is_tree, is_allowed, obs, direction, inv_dir, step_dir, has_dir, meshsize, tree_k, tree_lad
+                    )
                     if not hit:
                         visibility_sum += value
             vi_map[x, y] = visibility_sum / n_rays
@@ -446,5 +649,4 @@ def _trace_ray(vox_is_tree, vox_is_opaque, origin, target, att, att_cutoff):
                 t_max_y += t_delta_y; j += step_y
             else:
                 t_max_z += t_delta_z; k += step_z
-
 

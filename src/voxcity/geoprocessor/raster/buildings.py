@@ -4,7 +4,9 @@ from typing import List, Tuple, Optional
 import numpy as np
 import pandas as pd
 import geopandas as gpd
-from shapely.geometry import box, mapping
+from shapely.geometry import box, mapping, Polygon
+from shapely.prepared import prep
+from shapely.strtree import STRtree
 from shapely.errors import GEOSException
 from affine import Affine
 from rtree import index
@@ -28,7 +30,7 @@ from ...downloader.gee import (
     get_roi,
     save_geotiff_open_buildings_temporal,
 )
-from .core import calculate_grid_size, create_cell_polygon
+from .core import calculate_grid_size
 
 
 def create_building_height_grid_from_gdf_polygon(
@@ -214,22 +216,40 @@ def _process_with_geometry_intersection(filtered_gdf, grid_size, adjusted_meshsi
             polygon, bounding_box, height, min_height, is_inner, feature_id
         ))
 
-    idx = index.Index()
-    for i_b, (poly, bbox, _, _, _, _) in enumerate(building_polygons):
-        idx.insert(i_b, bbox)
+    polygons = [bp[0] for bp in building_polygons]
+    prepared_polys = [prep(poly) for poly in polygons]
+    tree = STRtree(polygons)
+    geom_id_to_index = {id(poly): idx for idx, poly in enumerate(polygons)}
+
+    dx, dy = adjusted_meshsize
+    i_idx = np.arange(grid_size[0] + 1)
+    j_idx = np.arange(grid_size[1] + 1)
+    x_coords = origin[0] + i_idx[:, None] * dx * u_vec[0] + j_idx[None, :] * dy * v_vec[0]
+    y_coords = origin[1] + i_idx[:, None] * dx * u_vec[1] + j_idx[None, :] * dy * v_vec[1]
 
     INTERSECTION_THRESHOLD = 0.3
     for i in range(grid_size[0]):
         for j in range(grid_size[1]):
-            cell = create_cell_polygon(origin, i, j, adjusted_meshsize, u_vec, v_vec)
+            bl_x = x_coords[i, j]; bl_y = y_coords[i, j]
+            br_x = x_coords[i + 1, j]; br_y = y_coords[i + 1, j]
+            tr_x = x_coords[i + 1, j + 1]; tr_y = y_coords[i + 1, j + 1]
+            tl_x = x_coords[i, j + 1]; tl_y = y_coords[i, j + 1]
+            minx = min(bl_x, br_x, tr_x, tl_x)
+            maxx = max(bl_x, br_x, tr_x, tl_x)
+            miny = min(bl_y, br_y, tr_y, tl_y)
+            maxy = max(bl_y, br_y, tr_y, tl_y)
+            potential_geoms = tree.query(box(minx, miny, maxx, maxy))
+            if len(potential_geoms) == 0:
+                continue
+            cell = Polygon([(bl_x, bl_y), (br_x, br_y), (tr_x, tr_y), (tl_x, tl_y)])
             if not cell.is_valid:
                 cell = cell.buffer(0)
             cell_area = cell.area
-            potential = list(idx.intersection(cell.bounds))
-            if not potential:
-                continue
             cell_buildings = []
-            for k in potential:
+            for geom in potential_geoms:
+                k = geom_id_to_index.get(id(geom))
+                if k is None:
+                    continue
                 bpoly, bbox, height, minh, inr, fid = building_polygons[k]
                 sort_val = height if (height is not None) else -float('inf')
                 cell_buildings.append((k, bpoly, bbox, height, minh, inr, fid, sort_val))
@@ -250,9 +270,7 @@ def _process_with_geometry_intersection(filtered_gdf, grid_size, adjusted_meshsi
                     bbox_intersect_area = (overlap_maxx - overlap_minx) * (overlap_maxy - overlap_miny)
                     if bbox_intersect_area < INTERSECTION_THRESHOLD * cell_area:
                         continue
-                    if not polygon.is_valid:
-                        polygon = polygon.buffer(0)
-                    if cell.intersects(polygon):
+                    if prepared_polys[k].intersects(cell):
                         intersection = cell.intersection(polygon)
                         inter_area = intersection.area
                         if (inter_area / cell_area) > INTERSECTION_THRESHOLD:
@@ -431,5 +449,3 @@ def create_building_height_grid_from_open_building_temporal_polygon(meshsize, re
     building_id_grid[non_zero_positions] = sequence
 
     return building_height_grid, building_min_height_grid, building_id_grid, filtered_buildings
-
-

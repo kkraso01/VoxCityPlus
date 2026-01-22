@@ -229,15 +229,19 @@ class Voxelizer:
         if NUMBA_AVAILABLE:
             has_canopy = canopy_bottom_grid is not None
             canopy_in = canopy_bottom_grid if has_canopy else np.zeros_like(tree_grid)
+            land_cover_grid = np.ascontiguousarray(land_cover_grid, dtype=np.int32)
+            dem_grid = np.ascontiguousarray(dem_grid, dtype=np.float32)
+            tree_grid = np.ascontiguousarray(tree_grid, dtype=np.float32)
+            canopy_in = np.ascontiguousarray(canopy_in, dtype=np.float32)
             seg_starts, seg_ends, seg_offsets, seg_counts = _flatten_building_segments(
                 building_min_height_grid, self.voxel_size
             )
             _voxelize_kernel(
                 voxel_grid,
-                land_cover_grid.astype(np.int32, copy=False),
-                dem_grid.astype(np.float32, copy=False),
-                tree_grid.astype(np.float32, copy=False),
-                canopy_in.astype(np.float32, copy=False),
+                land_cover_grid,
+                dem_grid,
+                tree_grid,
+                canopy_in,
                 has_canopy,
                 seg_starts,
                 seg_ends,
@@ -388,5 +392,4 @@ def replace_nan_in_nested(arr, replace_value=10.0):
             else:
                 result[i, j] = cell
     return result
-
 

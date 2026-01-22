@@ -264,7 +264,7 @@ def get_voxcity(rectangle_vertices, meshsize, building_source=None, land_cover_s
         terrain_gdf: Optional pre-loaded terrain GeoDataFrame
         **kwargs: Additional options for building, land cover, canopy, DEM, visualization, and I/O.
                   Performance options include:
-                  - parallel_download: bool, if True downloads run concurrently (default: False)
+                  - parallel_download: bool, if True downloads run concurrently (default: True)
                   I/O options include:
                   - output_dir: Directory for intermediate/downloaded data (default: "output")
                   - save_path: Full file path to save the VoxCity object (overrides output_dir default)
@@ -408,7 +408,7 @@ def get_voxcity(rectangle_vertices, meshsize, building_source=None, land_cover_s
     io_options = {k: v for k, v in kwargs.items() if k in io_keys}
 
     # Parallel download mode
-    parallel_download = kwargs.get("parallel_download", False)
+    parallel_download = kwargs.get("parallel_download", True)
 
     cfg = PipelineConfig(
         rectangle_vertices=rectangle_vertices,
@@ -737,5 +737,4 @@ def get_voxcity_CityGML(rectangle_vertices, land_cover_source, canopy_height_sou
         save_voxcity(save_path, city)
 
     return city
-
 
