@@ -420,13 +420,15 @@ def convert_land_cover_array(input_array, land_cover_classes):
         Indices are 0-based as source-specific indices. Use convert_land_cover() to 
         remap to standard 1-based indices for voxel representation.
     """
-    # Create a mapping of class names to integers (0-based, source-specific order)
-    class_to_int = {name: i for i, name in enumerate(land_cover_classes.values())}
+    class_names = np.array(list(land_cover_classes.values()), dtype=object)
+    sorted_idx = np.argsort(class_names)
+    sorted_names = class_names[sorted_idx]
 
-    # Create a vectorized function to map string values to integers
-    vectorized_map = np.vectorize(lambda x: class_to_int.get(x, -1))
+    input_array = np.asarray(input_array, dtype=object)
+    lookup_idx = np.searchsorted(sorted_names, input_array)
+    valid = (lookup_idx < sorted_names.size) & (sorted_names[lookup_idx] == input_array)
 
-    # Apply the mapping to the input array
-    output_array = vectorized_map(input_array)
+    output_array = np.full(input_array.shape, -1, dtype=int)
+    output_array[valid] = sorted_idx[lookup_idx[valid]]
 
     return output_array

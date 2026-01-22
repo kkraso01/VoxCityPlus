@@ -1,5 +1,35 @@
 import numpy as np
 from numba import njit
+from functools import lru_cache
+
+_RAY_DIR_EPS = 1e-10
+
+
+@lru_cache(maxsize=32)
+def _cached_ray_bundle(ray_sampling: str, n_azimuth: int, n_elevation: int, n_rays: int, elevation_min_degrees: float, elevation_max_degrees: float):
+    ray_sampling = str(ray_sampling).lower()
+    if ray_sampling == "fibonacci":
+        directions = _generate_ray_directions_fibonacci(int(n_rays), elevation_min_degrees, elevation_max_degrees)
+    else:
+        directions = _generate_ray_directions_grid(int(n_azimuth), int(n_elevation), elevation_min_degrees, elevation_max_degrees)
+
+    has_dir = np.abs(directions) > _RAY_DIR_EPS
+    inv_dir = np.where(has_dir, 1.0 / directions, np.inf)
+    step_sign = np.where(directions >= 0.0, 1, -1).astype(np.int8)
+
+    directions.setflags(write=False)
+    inv_dir.setflags(write=False)
+    step_sign.setflags(write=False)
+    has_dir.setflags(write=False)
+    return directions, inv_dir, step_sign, has_dir
+
+
+def get_ray_bundle(ray_sampling: str, n_azimuth: int, n_elevation: int, n_rays: int, elevation_min_degrees: float, elevation_max_degrees: float):
+    """
+    Return cached ray directions and per-ray invariants for DDA traversal.
+    Arrays are returned read-only and can be reused safely.
+    """
+    return _cached_ray_bundle(ray_sampling, int(n_azimuth), int(n_elevation), int(n_rays), float(elevation_min_degrees), float(elevation_max_degrees))
 
 
 def _generate_ray_directions_grid(N_azimuth: int, N_elevation: int, elevation_min_degrees: float, elevation_max_degrees: float) -> np.ndarray:
@@ -94,5 +124,4 @@ def _build_face_basis(normal):
     vz = n[0]*u[1] - n[1]*u[0]
     v = np.array((vx, vy, vz))
     return u, v, n
-
 

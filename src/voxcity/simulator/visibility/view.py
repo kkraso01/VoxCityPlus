@@ -1,13 +1,10 @@
 import numpy as np
 
-from ..common.geometry import (
-    _generate_ray_directions_grid,
-    _generate_ray_directions_fibonacci,
-)
+from ..common.geometry import get_ray_bundle
 from ..common.raytracing import (
     compute_vi_map_generic,
     _prepare_masks_for_vi,
-    _compute_vi_map_generic_fast,
+    _compute_vi_map_generic_fast_precomputed,
 )
 
 from ...exporter.obj import grid_to_obj
@@ -44,10 +41,14 @@ def get_view_index(voxcity, mode=None, hit_values=None, inclusion_mode=True, fas
     tree_k = kwargs.get("tree_k", 0.5)
     tree_lad = kwargs.get("tree_lad", 1.0)
 
-    if str(ray_sampling).lower() == "fibonacci":
-        ray_directions = _generate_ray_directions_fibonacci(int(N_rays), elevation_min_degrees, elevation_max_degrees)
-    else:
-        ray_directions = _generate_ray_directions_grid(int(N_azimuth), int(N_elevation), elevation_min_degrees, elevation_max_degrees)
+    ray_directions, ray_inv, ray_step, ray_has = get_ray_bundle(
+        ray_sampling,
+        int(N_azimuth),
+        int(N_elevation),
+        int(N_rays),
+        elevation_min_degrees,
+        elevation_max_degrees,
+    )
 
     num_threads = kwargs.get("num_threads", None)
     if num_threads is not None:
@@ -61,8 +62,8 @@ def get_view_index(voxcity, mode=None, hit_values=None, inclusion_mode=True, fas
         try:
             is_tree, is_target, is_allowed, is_blocker_inc = _prepare_masks_for_vi(voxel_data, hit_values, inclusion_mode)
             trees_in_targets = bool(inclusion_mode and (-2 in hit_values))
-            vi_map = _compute_vi_map_generic_fast(
-                voxel_data, ray_directions, view_height_voxel,
+            vi_map = _compute_vi_map_generic_fast_precomputed(
+                voxel_data, ray_directions, ray_inv, ray_step, ray_has, view_height_voxel,
                 meshsize, tree_k, tree_lad,
                 is_tree, is_target if is_target is not None else np.zeros(1, dtype=np.bool_),
                 is_allowed if is_allowed is not None else np.zeros(1, dtype=np.bool_),
@@ -123,10 +124,14 @@ def get_sky_view_factor_map(voxcity, show_plot=False, **kwargs):
     tree_lad = kwargs.get("tree_lad", 1.0)
     hit_values = (0,)
     inclusion_mode = False
-    if str(ray_sampling).lower() == "fibonacci":
-        ray_directions = _generate_ray_directions_fibonacci(int(N_rays), elevation_min_degrees, elevation_max_degrees)
-    else:
-        ray_directions = _generate_ray_directions_grid(int(N_azimuth), int(N_elevation), elevation_min_degrees, elevation_max_degrees)
+    ray_directions, _, _, _ = get_ray_bundle(
+        ray_sampling,
+        int(N_azimuth),
+        int(N_elevation),
+        int(N_rays),
+        elevation_min_degrees,
+        elevation_max_degrees,
+    )
     vi_map = compute_vi_map_generic(voxel_data, ray_directions, view_height_voxel, hit_values, meshsize, tree_k, tree_lad, inclusion_mode)
     if show_plot:
         cmap = plt.cm.get_cmap(colormap).copy()
@@ -423,9 +428,23 @@ def get_surface_view_factor(voxcity, **kwargs):
     face_centers = building_mesh.triangles_center
     face_normals = building_mesh.face_normals
     if str(ray_sampling).lower() == "fibonacci":
-        hemisphere_dirs = _generate_ray_directions_fibonacci(int(N_rays), 0.0, 90.0)
+        hemisphere_dirs, _, _, _ = get_ray_bundle(
+            "fibonacci",
+            int(N_azimuth),
+            int(N_elevation),
+            int(N_rays),
+            0.0,
+            90.0,
+        )
     else:
-        hemisphere_dirs = _generate_ray_directions_grid(int(N_azimuth), int(N_elevation), 0.0, 90.0)
+        hemisphere_dirs, _, _, _ = get_ray_bundle(
+            "grid",
+            int(N_azimuth),
+            int(N_elevation),
+            int(N_rays),
+            0.0,
+            90.0,
+        )
     nx, ny, nz = voxel_data.shape
     grid_bounds_voxel = np.array([[0,0,0],[nx, ny, nz]], dtype=np.float64)
     grid_bounds_real = grid_bounds_voxel * meshsize
@@ -504,5 +523,3 @@ __all__ = [
     'compute_vi_generic',
     'compute_vi_map_generic',
 ]
-
-
